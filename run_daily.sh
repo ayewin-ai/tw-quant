@@ -24,8 +24,8 @@ $PY -m twq.calendar retarget || true   # 目標日其實休市的舊預測改指
 echo "--- [1/5] 更新資料"
 $PY -m twq update --end "$TWDATE" --days 10 || echo "更新發生錯誤（繼續執行，可能使用舊資料）"
 # 任一市場收盤價抓取失敗（如櫃買逾時）時重試一次，避免用不完整資料檢討/預測
-if ! $PY -c "import sys; from twq import db; sys.exit(1 if 'error' in (db.fetched('twse_prices').get('$TWDATE'), db.fetched('tpex_prices').get('$TWDATE')) else 0)"; then
-  echo "收盤價抓取有錯誤，60 秒後重試一次"; sleep 60
+if ! $PY -c "import sys; from twq import db; sys.exit(1 if 'error' in [db.fetched(k).get('$TWDATE') for k in ('twse_prices','tpex_prices','twse_inst','tpex_inst','twse_margin','tpex_margin')] else 0)"; then
+  echo "收盤價/法人/融資券抓取有錯誤，60 秒後重試一次"; sleep 60
   $PY -m twq update --end "$TWDATE" --days 3 || echo "重試仍發生錯誤（繼續執行，可能使用不完整資料）"
 fi
 
