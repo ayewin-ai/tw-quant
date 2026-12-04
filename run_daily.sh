@@ -23,11 +23,15 @@ $PY -m twq.calendar status "$TWDATE" || true
 $PY -m twq.calendar retarget || true   # 目標日其實休市的舊預測改指向真正的下一交易日
 echo "--- [1/5] 更新資料"
 $PY -m twq update --end "$TWDATE" --days 10 || echo "更新發生錯誤（繼續執行，可能使用舊資料）"
-# 任一市場收盤價抓取失敗（如櫃買逾時）時重試一次，避免用不完整資料檢討/預測
-if ! $PY -c "import sys; from twq import db; sys.exit(1 if 'error' in [db.fetched(k).get('$TWDATE') for k in ('twse_prices','tpex_prices','twse_inst','tpex_inst','twse_margin','tpex_margin')] else 0)"; then
-  echo "收盤價/法人/融資券抓取有錯誤，60 秒後重試一次"; sleep 60
-  $PY -m twq update --end "$TWDATE" --days 3 || echo "重試仍發生錯誤（繼續執行，可能使用不完整資料）"
-fi
+# 任一市場收盤價/法人/融資券抓取失敗（如櫃買逾時、證交所法人資料晚公布或暫時拒絕）時重試，
+# 最多 3 次、間隔 60/300/600 秒，避免用不完整資料檢討/預測（2026-12-03、12-04 上市法人 60 秒後重試仍失敗，約 10 分鐘後即可取得）
+fetch_has_error() { ! $PY -c "import sys; from twq import db; sys.exit(1 if 'error' in [db.fetched(k).get('$TWDATE') for k in ('twse_prices','tpex_prices','twse_inst','tpex_inst','twse_margin','tpex_margin')] else 0)"; }
+for WAIT in 60 300 600; do
+  fetch_has_error || break
+  echo "收盤價/法人/融資券抓取有錯誤，${WAIT} 秒後重試"; sleep "$WAIT"
+  $PY -m twq update --end "$TWDATE" --days 3 || echo "重試發生錯誤"
+done
+fetch_has_error && echo "重試 3 次仍有抓取錯誤（繼續執行，可能使用不完整資料）"
 
 echo "--- [1b/5] 季財報（MOPS 彙總報表）＋券商目標價新聞（即時累積）"
 timeout 900 $PY -c "from twq import fetch_fin; fetch_fin.refresh()" || echo "季財報更新失敗（沿用舊資料）"
